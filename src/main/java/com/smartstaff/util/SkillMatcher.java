@@ -16,11 +16,74 @@ public final class SkillMatcher {
         if (cvText == null || cvText.isBlank() || skill == null || skill.isBlank()) return false;
         if (pattern(skill).matcher(cvText).find()) return true;
         List<String> al = aliases == null ? null : aliases.get(skill.toLowerCase(Locale.ROOT));
-        if (al == null) return false;
-        for (String a : al) {
-            if (a != null && !a.isBlank() && pattern(a).matcher(cvText).find()) return true;
+        if (al != null) {
+            for (String a : al) {
+                if (a != null && !a.isBlank() && pattern(a).matcher(cvText).find()) return true;
+            }
+        }
+        // Word-form match: every content word of the skill appears in the CV in some form, close
+        // together and in any order ("commercial negotiations" ~ "negotiated commercial terms",
+        // "account planning" ~ "account plans").
+        List<String> cvStems = stems(cvText);
+        if (stemsNear(cvStems, skill)) return true;
+        if (al != null) {
+            for (String a : al) {
+                if (a != null && !a.isBlank() && stemsNear(cvStems, a)) return true;
+            }
         }
         return false;
+    }
+
+    /** Words of a multi-word phrase must all fall within this many CV words of each other. */
+    static final int WINDOW = 8;
+
+    private static final java.util.Set<String> STOP = java.util.Set.of(
+            "and", "or", "of", "the", "a", "an", "to", "for", "with", "in", "on", "at", "by", "from", "&");
+
+    static boolean stemsNear(List<String> cvStems, String phrase) {
+        List<String> want = stems(phrase).stream().filter(w -> !STOP.contains(w)).distinct().toList();
+        // One-word skills are already covered exactly by the regex; stemming them alone risks
+        // false hits ("sales" in "salesforce" is blocked, but "plan" in any CV is too loose).
+        if (want.size() < 2) return false;
+        for (int i = 0; i < cvStems.size(); i++) {
+            if (!want.contains(cvStems.get(i))) continue;
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            int end = Math.min(cvStems.size(), i + WINDOW);
+            for (int j = i; j < end; j++) {
+                if (want.contains(cvStems.get(j))) seen.add(cvStems.get(j));
+            }
+            if (seen.size() == want.size()) return true;
+        }
+        return false;
+    }
+
+    static List<String> stems(String text) {
+        List<String> out = new java.util.ArrayList<>();
+        if (text == null) return out;
+        for (String w : text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}+#]+")) {
+            if (!w.isEmpty()) out.add(stem(w));
+        }
+        return out;
+    }
+
+    /** A small, fixed stemmer: strips common English endings and keeps at most 5 letters, so
+     *  "negotiations", "negotiated" and "negotiating" all become "negot". */
+    static String stem(String w) {
+        if (w.length() <= 3 || w.matches(".*\\d.*")) return w;
+        String[] suffixes = {"ations", "ation", "ments", "ment", "ings", "ing", "ions", "ion",
+                "ers", "er", "ies", "ied", "ed", "es", "s", "y"};
+        for (String s : suffixes) {
+            if (w.length() - s.length() >= 4 && w.endsWith(s)) {
+                w = w.substring(0, w.length() - s.length());
+                break;
+            }
+        }
+        int n = w.length();
+        if (n > 4 && w.charAt(n - 1) == w.charAt(n - 2) && "aeiou".indexOf(w.charAt(n - 1)) < 0) {
+            w = w.substring(0, n - 1);   // planning -> plann -> plan
+        }
+        if (w.length() > 4 && w.endsWith("e")) w = w.substring(0, w.length() - 1);   // manage -> manag
+        return w.length() > 5 ? w.substring(0, 5) : w;
     }
 
     static Pattern pattern(String phrase) {

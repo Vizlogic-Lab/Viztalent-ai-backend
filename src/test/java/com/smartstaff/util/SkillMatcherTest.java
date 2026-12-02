@@ -54,6 +54,29 @@ class SkillMatcherTest {
     }
 
     @Test
+    void multiWordSkillsMatchOtherWordFormsAndOrder() {
+        String cv = "Negotiated commercial terms with distributors. Prepared account plans for top clients. "
+                + "Managed key relationships with CXOs. Generated a strong sales pipeline.";
+        assertThat(SkillMatcher.matches(cv, "commercial negotiations", null)).isTrue();
+        assertThat(SkillMatcher.matches(cv, "account planning", null)).isTrue();
+        assertThat(SkillMatcher.matches(cv, "pipeline generation", null)).isTrue();
+        assertThat(SkillMatcher.matches(cv, "relationship management", null)).isTrue();
+        // Words far apart in the CV don't make a phrase.
+        assertThat(SkillMatcher.matches("partner at a firm. " + "x ".repeat(20) + "ecosystem development",
+                "partner ecosystem development", null)).isFalse();
+        // Every content word must be there.
+        assertThat(SkillMatcher.matches(cv, "partner ecosystem development", null)).isFalse();
+    }
+
+    @Test
+    void sameInputAlwaysSameAnswer() {
+        String cv = "Led enterprise sales and negotiated commercial deals.";
+        for (int i = 0; i < 5; i++) {
+            assertThat(SkillMatcher.matches(cv, "commercial negotiations", null)).isTrue();
+        }
+    }
+
+    @Test
     void blankInputs() {
         assertThat(SkillMatcher.matches(null, "jira", null)).isFalse();
         assertThat(SkillMatcher.matches(CV, " ", null)).isFalse();

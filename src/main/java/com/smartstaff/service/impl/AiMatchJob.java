@@ -28,8 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Runs the AI check for a job's PENDING candidates in the background, one at a time, after
  *  screening has committed. One AI call per CV gives the per-skill check and the overall AI
- *  match. When it succeeds, the skill match % (fit_score) is replaced by the AI per-skill score
- *  (source AI). A failure marks only that candidate FAILED and with no Gemini key every pending
+ *  match. The skill match % (fit_score) always stays the deterministic keyword check (source
+ *  KEYWORD); the AI adds its own match score and per-skill evidence. A failure marks only that candidate FAILED and with no Gemini key every pending
  *  candidate is OFF; in both cases the keyword check from screening stays (source KEYWORD).
  *
  *  A check lives in memory, so a restart (e.g. a deploy) during screening would leave candidates
@@ -177,34 +177,23 @@ public class AiMatchJob {
         }));
     }
 
-    /** Replaces the keyword skill match with the checked AI per-skill result. */
+    /** Stores the AI's per-skill evidence for display. It no longer replaces the keyword skill
+     *  match (fit_score, matched/missing skills): that comes from the deterministic keyword check,
+     *  so the same JD and CV always give the same keyword %. A skill the keyword check found is
+     *  never shown as MISSING here, whatever the AI said. */
     static void applySkills(Candidate c, String cv, List<String> mustHave, List<String> niceToHave,
                             List<SkillEvidence.Claim> claims) {
-        List<SkillEvidence.SkillResult> results = SkillEvidence.check(cv, mustHave, niceToHave, claims);
-        int score = SkillEvidence.score(results);
-        List<String> matched = new ArrayList<>();
-        List<String> missingMust = new ArrayList<>();
-        int matchedMust = 0;
-        for (SkillEvidence.SkillResult r : results) {
-            boolean found = !SkillEvidence.MISSING.equals(r.level());
-            if (found) matched.add(r.skill());
-            if (r.mustHave()) {
-                if (found) matchedMust++; else missingMust.add(r.skill());
-            }
+        java.util.Set<String> keywordFound = new java.util.HashSet<>();
+        for (String s : c.getMatchedSkills() == null ? List.<String>of() : c.getMatchedSkills()) {
+            keywordFound.add(s.toLowerCase(java.util.Locale.ROOT));
         }
-        c.setFitScore(score);
-        c.setSkillMatchSource(SOURCE_AI);
+        List<SkillEvidence.SkillResult> results = SkillEvidence.check(cv, mustHave, niceToHave, claims).stream()
+                .map(r -> SkillEvidence.MISSING.equals(r.level()) && keywordFound.contains(r.skill().toLowerCase(java.util.Locale.ROOT))
+                        ? new SkillEvidence.SkillResult(r.skill(), r.mustHave(), SkillEvidence.STRONG,
+                                SkillEvidence.STRONG_POINTS, "Found in CV (keyword match)")
+                        : r)
+                .toList();
         c.setSkillResults(new ArrayList<>(results.stream().map(SkillEvidence.SkillResult::toMap).toList()));
-        c.setMatchedSkills(matched);
-        c.setMissingSkills(missingMust);
-        c.setMatchedRequiredCount(matchedMust);
-        c.setTotalRequiredCount(mustHave.size());
-        long strong = results.stream().filter(r -> SkillEvidence.STRONG.equals(r.level())).count();
-        long partial = results.stream().filter(r -> SkillEvidence.PARTIAL.equals(r.level())).count();
-        c.setScoreBreakdown(String.format("AI skill check: %d strong, %d partial, %d missing of %d skills"
-                        + " · must-have %d/%d · %d yrs experience · skill match %d/100",
-                strong, partial, results.size() - strong - partial, results.size(),
-                matchedMust, mustHave.size(), c.getYearsExperience(), score));
     }
 
     /** Marks candidates PENDING and clears old AI results. Call inside a transaction. */
