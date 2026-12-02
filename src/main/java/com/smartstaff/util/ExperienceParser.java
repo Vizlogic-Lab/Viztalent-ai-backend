@@ -85,9 +85,10 @@ public class ExperienceParser {
 
     /** Best single number for "years of experience" on a resume; 0 means "not found".
      *  1. The largest stated "N years of experience" / "Experience: N years" (a resume
-     *     usually states the total once and repeats smaller per-job numbers).
-     *  2. Otherwise, the work-history date ranges ("2019 – Present"), with overlaps merged
-     *     and education lines skipped.
+     *     usually states the total once and repeats smaller per-job numbers). When it is a
+     *     floor ("4+ years"), the work-history dates are used if they add up to more.
+     *  2. Otherwise, the work-history date ranges ("2019 – Present"), end month included,
+     *     overlaps merged and education lines skipped.
      *  Fractions round down ("4.5 years" = 4). */
     public int extractYearsOfExperience(String text) {
         return extractYearsOfExperience(text, java.time.YearMonth.now());
@@ -97,8 +98,12 @@ public class ExperienceParser {
     public int extractYearsOfExperience(String text, java.time.YearMonth today) {
         if (text == null || text.isBlank()) return 0;
         int stated = statedYears(text);
-        if (stated > 0) return stated;
-        return yearsFromDates(text, today);
+        if (stated <= 0) return yearsFromDates(text, today);
+        // A stated "4+ years" is a floor, not the total: when the dated work history adds up to
+        // more, the dates win. A plain "3 years of experience" is the total and stays.
+        boolean floor = Pattern.compile("(?<![\\d.])" + stated + "(?:\\.\\d{1,2})?\\s*\\+\\s*(?:years?|yrs?)\\b",
+                Pattern.CASE_INSENSITIVE).matcher(text).find();
+        return floor ? Math.max(stated, yearsFromDates(text, today)) : stated;
     }
 
     private static int statedYears(String text) {
@@ -161,12 +166,12 @@ public class ExperienceParser {
             if (s[0] <= curEnd) {
                 curEnd = Math.max(curEnd, s[1]);
             } else {
-                months += curEnd - curStart;
+                months += curEnd - curStart + 1;   // both months count: "Feb – Oct" is 9 months
                 curStart = s[0];
                 curEnd = s[1];
             }
         }
-        months += curEnd - curStart;
+        months += curEnd - curStart + 1;
         int years = months / 12;
         return years <= 50 ? years : 0;
     }

@@ -114,4 +114,27 @@ class ExperienceParserTest {
         assertThat(parser.extractYearsOfExperience("")).isZero();
         assertThat(parser.extractYearsOfExperience(null)).isZero();
     }
+
+    @Test
+    void datedHistoryBeatsAStatedFloor() {
+        String cv = """
+                Enterprise B2B SaaS sales professional with 4+ years of experience in full-cycle sales.
+                Enterprise Account Manager Jan 2026 – Present
+                Business Development Manager Oct 2025 – Dec 2025
+                Enterprise Account Executive – Sales & Customer Success Sept 2023 – Dec 2024
+                Senior Business Development Executive Nov 2021 – May 2023
+                Senior Business Development Associate Feb 2021 – Oct 2021
+                Sales & Business Development Intern Jun 2020 – Aug 2020
+                Consumer Propensity & Perceptions Study Apr 2020 – Jun 2020
+                PGDM, Jaipuria Institute of Management, Lucknow — 2021
+                """;
+        assertThat(parser.extractYearsOfExperience(cv, java.time.YearMonth.of(2026, 12))).isEqualTo(5);
+    }
+
+    @Test
+    void endMonthCounts() {
+        // Jan 2020 – Dec 2020 is a full 12 months, so one year.
+        assertThat(parser.extractYearsOfExperience("Engineer Jan 2020 – Dec 2020", java.time.YearMonth.of(2026, 1)))
+                .isEqualTo(1);
+    }
 }
